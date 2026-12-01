@@ -899,7 +899,7 @@ func TestListAttachesDynamicFolderSizeIndex(t *testing.T) {
 	// that Init kicks off, then let its paginated mock response complete.
 	idx := d.getSizeIndex()
 	idx.mu.RLock()
-	refreshing := idx.refreshing
+	refreshing := idx.refreshDone != nil
 	idx.mu.RUnlock()
 	if refreshing {
 		t.Fatal("a normal listing unexpectedly started a full size scan")
@@ -908,12 +908,12 @@ func TestListAttachesDynamicFolderSizeIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	idx.mu.RLock()
-	refreshing = idx.refreshing
+	refreshing = idx.refreshDone != nil
 	idx.mu.RUnlock()
 	if refreshing {
 		t.Fatal("bypassing the directory cache unexpectedly started a size scan")
 	}
-	d.refreshFolderSizes(false)
+	d.refreshFolderSizes()
 	close(allowIndex)
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -950,7 +950,7 @@ func TestFolderSizeIndexFollowsSuccessfulCopyDuringScan(t *testing.T) {
 	d := &GoogleDrive{AccessToken: "test-token"}
 	defer d.Drop(ctx)
 
-	d.refreshFolderSizes(false)
+	d.refreshFolderSizes()
 	src := &model.Object{ID: "file-sub1", Name: "test.bin"}
 	dest := &model.Object{ID: "dir-sub", IsFolder: true}
 	if err := d.Copy(ctx, src, dest); err != nil {

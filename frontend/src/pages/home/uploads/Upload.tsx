@@ -11,13 +11,19 @@ import {
   Button,
 } from "@hope-ui/solid"
 import { createSignal, For, Show } from "solid-js"
-import { usePath, useRouter, useT } from "~/hooks"
-import { getMainColor, getSettingBool, objStore, password } from "~/store"
+import { useRouter, useT } from "~/hooks"
+import {
+  clearUploadedFolderHistory,
+  getMainColor,
+  getSettingBool,
+  objStore,
+  password,
+} from "~/store"
 import {
   RiDocumentFolderUploadFill,
   RiDocumentFileUploadFill,
 } from "solid-icons/ri"
-import { bus, fsList, fsMkdir, getFileSize, notify, pathJoin } from "~/utils"
+import { bus, fsList, fsMkdir, getFileSize, notify, pathDir, pathJoin } from "~/utils"
 import { asyncPool } from "~/utils/async_pool"
 import { createStore } from "solid-js/store"
 import { UploadFileProps, StatusBadge, UploadOverwrite } from "./types"
@@ -214,7 +220,6 @@ const deriveUploadBatchLabel = (files: File[]): string => {
 const Upload = () => {
   const t = useT()
   const { pathname } = useRouter()
-  const { refresh } = usePath()
   const [drag, setDrag] = createSignal(false)
   const [uploading, setUploading] = createSignal(false)
   const allDone = () => {
@@ -407,11 +412,12 @@ const Upload = () => {
         return promise
       }
 
-      let anySucceeded = false
-      for await (const ok of asyncPool(UPLOAD_CONCURRENCY, files, (f) =>
-        runFileUpload(f, baseDir, overwrite, batchId, ensureDir),
-      )) {
-        if (ok) anySucceeded = true
+      const uploadedDirs = new Set<string>()
+      for await (const dir of asyncPool(UPLOAD_CONCURRENCY, files, async (file) => {
+        const ok = await runFileUpload(file, baseDir, overwrite, batchId, ensureDir)
+        return ok ? pathDir(pathJoin(baseDir, getRelPath(file))) : undefined
+      })) {
+        if (dir !== undefined) uploadedDirs.add(dir)
       }
       const batchDone = uploadFiles.uploads
         .filter((u) => (u.batchId || "__default__") === batchId)
@@ -422,8 +428,8 @@ const Upload = () => {
         )
       }
       bus.emit("tool", "tasks_refresh")
-      if (anySucceeded && pathname() === baseDir) {
-        refresh(false, true)
+      if (uploadedDirs.size > 0) {
+        bus.emit("upload_finished", clearUploadedFolderHistory(uploadedDirs))
       }
     } finally {
       canceledBatches.delete(batchId)
@@ -505,8 +511,8 @@ const Upload = () => {
     setUpload(key, "progress", 0)
     setUpload(key, "speed", 0)
     const ok = await runFileUpload(item.file, item.baseDir, item.overwrite)
-    if (ok && pathname() === item.baseDir) {
-      refresh(false, true)
+    if (ok) {
+      bus.emit("upload_finished", clearUploadedFolderHistory([pathDir(key)]))
     }
   }
   return (

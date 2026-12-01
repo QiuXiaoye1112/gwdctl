@@ -24,6 +24,11 @@ func list(ctx context.Context, path string, args *ListArgs) ([]model.Obj, error)
 
 	var _objs []model.Obj
 	if storage != nil {
+		if args.SyncFolderSizes {
+			if indexed, ok := storage.(interface{ SyncFolderSizeIndex(context.Context, bool) }); ok {
+				indexed.SyncFolderSizeIndex(ctx, args.RefreshFolderSizes)
+			}
+		}
 		_objs, err = op.List(ctx, storage, actualPath, model.ListArgs{
 			ReqPath:            path,
 			Refresh:            args.Refresh,

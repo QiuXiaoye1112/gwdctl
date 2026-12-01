@@ -16,6 +16,7 @@ const (
 	sizeIndexFields        = "files(" + sizeMetaFields + "),nextPageToken,incompleteSearch"
 	driveFolderMime        = "application/vnd.google-apps.folder"
 	sizeIndexMaxPages      = 200
+	sizeIndexListWait      = 5 * time.Second
 	sizeIndexRefreshMinAge = 30 * time.Second
 	sizeIndexWriteDebounce = 5 * time.Second
 	sizeIndexRetryDelay    = 10 * time.Second
@@ -43,11 +44,11 @@ type folderSizeIndex struct {
 	children      sizeChildIndex
 	changeToken   string
 	ready         bool
-	refreshing    bool
+	refreshDone   chan struct{}
 	dirty         bool
 	retries       int
 	closed        bool
-	lastUpdated   time.Time
+	lastRefresh   time.Time
 	debounceTimer *time.Timer
 	bgCtx         context.Context
 	bgCancel      context.CancelFunc
@@ -99,31 +100,56 @@ func (d *GoogleDrive) lookupFolderSize(folderID string) (int64, bool) {
 	return d.getSizeIndex().lookup(folderID)
 }
 
-// refreshFolderSizes is used at mount startup and for explicit manual refresh.
-func (d *GoogleDrive) refreshFolderSizes(manual bool) {
+func (d *GoogleDrive) refreshFolderSizes() {
 	idx := d.getSizeIndex()
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
-	if idx.closed {
-		return
+	if !idx.closed && idx.refreshDone == nil {
+		d.startFolderSizeRefreshLocked(idx)
 	}
-	if manual && idx.ready && !idx.dirty && time.Since(idx.lastUpdated) < sizeIndexRefreshMinAge {
-		return
-	}
-	if idx.refreshing {
-		if manual {
-			idx.dirty = true
-		}
-		return
-	}
-	idx.retries = 0
-	d.startFolderSizeRefreshLocked(idx)
 }
 
 func (d *GoogleDrive) startFolderSizeRefreshLocked(idx *folderSizeIndex) {
-	idx.refreshing = true
+	if idx.debounceTimer != nil {
+		idx.debounceTimer.Stop()
+		idx.debounceTimer = nil
+	}
+	idx.refreshDone = make(chan struct{})
 	idx.dirty = false
 	go d.runFolderSizeRefresh(idx.bgCtx, idx)
+}
+
+// SyncFolderSizeIndex waits for pending changes before a UI listing reads sizes.
+// Refreshes of an idle index are throttled unless the user explicitly requests one.
+func (d *GoogleDrive) SyncFolderSizeIndex(ctx context.Context, force bool) {
+	ctx, cancel := context.WithTimeout(ctx, sizeIndexListWait)
+	defer cancel()
+	idx := d.getSizeIndex()
+	checkStale := true
+	for ctx.Err() == nil {
+		idx.mu.Lock()
+		stale := checkStale && time.Since(idx.lastRefresh) >= sizeIndexRefreshMinAge
+		if idx.closed || (!force && !stale && idx.retries > 0) {
+			idx.mu.Unlock()
+			return
+		}
+		if idx.refreshDone == nil && (idx.dirty || force || stale) {
+			idx.retries = 0
+			d.startFolderSizeRefreshLocked(idx)
+		}
+		done := idx.refreshDone
+		idx.mu.Unlock()
+		if done == nil {
+			return
+		}
+		force = false
+		checkStale = false
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // Multiple successful writes during one batch share a scan. A write that
@@ -141,17 +167,22 @@ func (d *GoogleDrive) scheduleFolderSizeRefresh(delay time.Duration) {
 }
 
 func (d *GoogleDrive) armFolderSizeRefreshLocked(idx *folderSizeIndex, delay time.Duration) {
-	if idx.refreshing || idx.debounceTimer != nil {
+	if idx.refreshDone != nil || idx.debounceTimer != nil {
 		return
 	}
-	idx.debounceTimer = time.AfterFunc(delay, func() {
+	var timer *time.Timer
+	timer = time.AfterFunc(delay, func() {
 		idx.mu.Lock()
 		defer idx.mu.Unlock()
+		if idx.debounceTimer != timer {
+			return
+		}
 		idx.debounceTimer = nil
-		if !idx.closed && idx.dirty && !idx.refreshing {
+		if !idx.closed && idx.dirty && idx.refreshDone == nil {
 			d.startFolderSizeRefreshLocked(idx)
 		}
 	})
+	idx.debounceTimer = timer
 }
 
 func (d *GoogleDrive) runFolderSizeRefresh(ctx context.Context, idx *folderSizeIndex) {
@@ -160,12 +191,15 @@ func (d *GoogleDrive) runFolderSizeRefresh(ctx context.Context, idx *folderSizeI
 	// under the lock; querying Drive and preparing any rebuild never blocks them.
 	update, err := d.prepareSizeIndexUpdate(ctx, idx)
 	idx.mu.Lock()
-	idx.refreshing = false
+	idx.lastRefresh = time.Now()
+	if idx.refreshDone != nil {
+		close(idx.refreshDone)
+		idx.refreshDone = nil
+	}
 	completed := err == nil && !idx.closed
 	if completed {
 		update.publish(idx)
 		idx.ready = true
-		idx.lastUpdated = time.Now()
 		idx.retries = 0
 	}
 	if !idx.closed {

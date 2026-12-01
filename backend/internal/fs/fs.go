@@ -23,6 +23,8 @@ type ListArgs struct {
 	Refresh            bool
 	NoLog              bool
 	WithStorageDetails bool
+	SyncFolderSizes    bool
+	RefreshFolderSizes bool
 }
 
 func List(ctx context.Context, path string, args *ListArgs) ([]model.Obj, error) {

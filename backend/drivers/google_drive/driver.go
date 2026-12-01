@@ -44,7 +44,7 @@ func (d *GoogleDrive) Init(ctx context.Context) error {
 	if err := d.refreshToken(); err != nil {
 		return err
 	}
-	d.refreshFolderSizes(false)
+	d.refreshFolderSizes()
 	return nil
 }
 
@@ -79,11 +79,6 @@ func getReadID(obj model.Obj) string {
 		return tid
 	}
 	return obj.GetID()
-}
-
-// RefreshFolderSizeIndex schedules reconciliation for an explicit UI request.
-func (d *GoogleDrive) RefreshFolderSizeIndex() {
-	d.refreshFolderSizes(true)
 }
 
 func (d *GoogleDrive) List(ctx context.Context, dir model.Obj, _ model.ListArgs) ([]model.Obj, error) {

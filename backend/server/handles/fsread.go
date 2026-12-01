@@ -117,19 +117,12 @@ func FsList(c *gin.Context, req *ListReq, user *model.User) {
 	objs, err := fs.List(c.Request.Context(), reqPath, &fs.ListArgs{
 		Refresh:            req.Refresh,
 		WithStorageDetails: !user.IsGuest() && !setting.GetBool(conf.HideStorageDetails),
+		SyncFolderSizes:    true,
+		RefreshFolderSizes: req.Refresh && req.RefreshSizes,
 	})
 	if err != nil {
 		common.ErrorResp(c, err, 500)
 		return
-	}
-	// Ordinary forced listings (e.g. after uploads) only bypass directory caches.
-	// Refreshing the size index explicitly also requires the existing write permission.
-	if req.Refresh && req.RefreshSizes {
-		if storage, err := fs.GetStorage(reqPath, &fs.GetStoragesArgs{}); err == nil {
-			if indexed, ok := storage.(interface{ RefreshFolderSizeIndex() }); ok {
-				indexed.RefreshFolderSizeIndex()
-			}
-		}
 	}
 	total, objs := pagination(objs, &req.PageReq)
 	provider := "unknown"

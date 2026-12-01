@@ -27,6 +27,49 @@ func sizeChangeResponse(r *http.Request, status int, body string) (*http.Respons
 	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 }
 
+func TestSyncFolderSizeIndexPublishesBeforeListing(t *testing.T) {
+	oldClient := base.RestyClient
+	defer func() { base.RestyClient = oldClient }()
+	var requests atomic.Int32
+	base.RestyClient = resty.New().SetTransport(sizeChangeTransportFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/drive/v3/changes" {
+			return nil, fmt.Errorf("unexpected request: %s", r.URL.Path)
+		}
+		n := requests.Add(1)
+		return sizeChangeResponse(r, 200, fmt.Sprintf(`{"newStartPageToken":"next","changes":[{"fileId":"upload","file":{"id":"upload","parents":["nested"],"mimeType":"text/plain","size":"%d"}}]}`, n*42))
+	}))
+	d := &GoogleDrive{AccessToken: "test-token"}
+	ctx := context.Background()
+	defer d.Drop(ctx)
+	idx := d.getSizeIndex()
+	idx.files = map[string]sizeMetaFile{"nested": {Id: "nested", Parents: []string{"parent"}, MimeType: driveFolderMime}}
+	idx.children = newSizeChildIndex(idx.files)
+	idx.changeToken, idx.ready, idx.lastRefresh = "initial", true, time.Now()
+
+	d.SyncFolderSizeIndex(ctx, false)
+	if requests.Load() != 0 {
+		t.Fatal("a recent idle index should not query Drive")
+	}
+	d.scheduleFolderSizeRefresh(time.Hour)
+	d.SyncFolderSizeIndex(ctx, false)
+	for _, id := range []string{"nested", "parent"} {
+		if got, _ := idx.lookup(id); got != 42 {
+			t.Fatalf("folder %s has size %d immediately after synchronizing a write, want 42", id, got)
+		}
+	}
+	d.SyncFolderSizeIndex(ctx, true)
+	if got, _ := idx.lookup("parent"); got != 84 {
+		t.Fatalf("manual refresh returned the previous size %d, want 84", got)
+	}
+	idx.mu.Lock()
+	idx.lastRefresh = time.Now().Add(-sizeIndexRefreshMinAge)
+	idx.mu.Unlock()
+	d.SyncFolderSizeIndex(ctx, false)
+	if got, _ := idx.lookup("parent"); got != 126 {
+		t.Fatalf("listing with a stale index returned size %d, want 126", got)
+	}
+}
+
 func TestSizeChangesOnlyUpdateAffectedTotals(t *testing.T) {
 	original := sizeMetadataByID([]sizeMetaFile{
 		{Id: "a", MimeType: driveFolderMime, Parents: []string{"root"}},
