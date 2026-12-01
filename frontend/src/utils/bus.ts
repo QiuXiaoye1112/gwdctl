@@ -6,6 +6,7 @@ type Events = {
   gallery: string
   tool: string
   pathname: string
+  upload_finished: ReadonlySet<string>
   torrent_parsed: { torrentData: string; info: TorrentInfo }
   seed_parsed: { seedData: string; fileName: string; info: SeedInfo }
   generate_transfer_seed: { paths: string[] }

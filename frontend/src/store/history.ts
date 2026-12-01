@@ -1,6 +1,6 @@
 import { shouldKeepState, ObjStore, objStore, State, selectAll } from "~/store/obj"
 import { getGlobalPage, setGlobalPage } from "~/hooks"
-import { encodePath } from "~/utils"
+import { encodePath, pathDir } from "~/utils"
 import { clearSelectionCache } from "~/pages/home/folder/helper"
 
 interface History {
@@ -76,6 +76,23 @@ export const clearHistory = (path: string, page?: number) => {
     HistoryMap.delete(key)
     console.log(`clear history: [${key}]`)
   }
+}
+
+export const clearUploadedFolderHistory = (dirs: Iterable<string>) => {
+  const affected = new Set<string>()
+  for (const dir of dirs) {
+    let path = dir || "/"
+    while (!affected.has(path)) {
+      affected.add(path)
+      if (path === "/") break
+      path = pathDir(path) || "/"
+    }
+  }
+  const keys = new Set(Array.from(affected, (path) => getHistoryKey(path)))
+  for (const key of HistoryMap.keys()) {
+    if (keys.has(key.split("?page=", 1)[0])) HistoryMap.delete(key)
+  }
+  return affected
 }
 
 document.addEventListener(

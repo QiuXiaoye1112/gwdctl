@@ -6,6 +6,7 @@ import {
   lazy,
   Match,
   on,
+  onCleanup,
   Show,
   Suspense,
   Switch,
@@ -22,6 +23,7 @@ import {
   me,
 } from "~/store"
 import { UserMethods } from "~/types"
+import { bus } from "~/utils"
 
 const Folder = lazy(() => import("./folder/Folder"))
 const File = lazy(() => import("./file/File"))
@@ -37,6 +39,11 @@ export const Obj = () => {
   const cardBg = useColorModeValue("white", "$neutral3")
   const { pathname, searchParams, isShare, to } = useRouter()
   const { handlePathChange, refresh } = usePath()
+  const handleUploadFinished = (dirs: ReadonlySet<string>) => {
+    if (dirs.has(pathname())) void refresh(false, true)
+  }
+  bus.on("upload_finished", handleUploadFinished)
+  onCleanup(() => bus.off("upload_finished", handleUploadFinished))
   const pagination = getPagination()
   const page = createMemo(() => {
     return pagination.type === "pagination"
