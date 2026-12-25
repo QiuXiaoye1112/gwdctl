@@ -385,6 +385,12 @@
   "get_current_user_failed": "获取当前用户失败：",
   "Loading storage, please wait": "正在加载储存，请稍候",
   "conflict_policy": {
+    "queued": "已加入任务队列",
+    "invalid_target": "请选择其他位置，不能选择原目录、所选文件夹或其子目录",
+    "skipped": "已跳过全部同名项",
+    "target": "目标位置：{{path}}",
+    "incompatible": "存在类型不同或重复的同名项。为避免误覆盖，本批次只能跳过同名项或取消操作。",
+    "skip_items": "跳过同名项",
     "cancel_if_exists": "如果文件存在则取消",
     "overwrite_existing": "覆盖现有文件",
     "skip_existing": "跳过现有文件",

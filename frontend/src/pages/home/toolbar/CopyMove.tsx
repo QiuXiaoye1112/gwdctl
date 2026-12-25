@@ -1,9 +1,28 @@
-import { Checkbox, createDisclosure, VStack, Button } from "@hope-ui/solid"
-import { createSignal, onCleanup } from "solid-js"
+import {
+  Button,
+  Modal,
+  ModalBody,
+  ModalContent,
+  ModalFooter,
+  ModalHeader,
+  ModalOverlay,
+  Text,
+  VStack,
+} from "@hope-ui/solid"
+import { createSignal, For, onCleanup, Show } from "solid-js"
 import { ModalFolderChoose, FolderTreeHandler } from "~/components"
-import { useFetch, usePath, useRouter, useT } from "~/hooks"
-import { selectedObjs, userCan } from "~/store"
-import { bus, fsCopy, fsMove, handleRespWithNotifySuccess } from "~/utils"
+import { usePath, useRouter, useT } from "~/hooks"
+import { password, selectedObjs, userCan } from "~/store"
+import {
+  bus,
+  fsCopy,
+  fsMove,
+  fsList,
+  handleResp,
+  notify,
+  pathJoin,
+} from "~/utils"
+import { checkTransfer, type Policy } from "./transfer"
 import { CgFolderAdd } from "solid-icons/cg"
 
 export const CreateFolderButton = (props: { handler?: FolderTreeHandler }) => {
@@ -22,216 +41,216 @@ export const CreateFolderButton = (props: { handler?: FolderTreeHandler }) => {
   )
 }
 
-export const Copy = () => {
-  const t = useT()
-  const { isOpen, onOpen, onClose } = createDisclosure()
-  const [loading, ok] = useFetch(fsCopy)
-  const [submitting, setSubmitting] = createSignal(false)
-  const busy = () => loading() || submitting()
-  const { pathname } = useRouter()
-  const { refresh } = usePath()
-  const [overwrite, setOverwrite] = createSignal(false)
-  const [skipExisting, setSkipExisting] = createSignal(false)
-  const [merge, setMerge] = createSignal(false)
-  const [followSeed, setFollowSeed] = createSignal(false)
-  const handler = (name: string) => {
-    if (name === "copy") {
-      onOpen()
-      setOverwrite(false)
-      setSkipExisting(false)
-      setMerge(false)
-      setFollowSeed(false)
-    }
-  }
-  bus.on("tool", handler)
-  onCleanup(() => {
-    bus.off("tool", handler)
-  })
-  return (
-    <ModalFolderChoose
-      header={t("home.toolbar.choose_dst_folder")}
-      opened={isOpen()}
-      onClose={onClose}
-      loading={busy()}
-      headerSlot={(handler) => <CreateFolderButton handler={handler} />}
-      footerSlot={
-        <VStack w="$full" spacing="$2">
-          <Checkbox
-            mr="auto"
-            disabled={busy()}
-            checked={overwrite()}
-            onChange={() => {
-              const curOverwrite = !overwrite()
-              if (curOverwrite) {
-                setSkipExisting(false)
-                setMerge(false)
-              }
-              setOverwrite(curOverwrite)
-            }}
-          >
-            {t("home.conflict_policy.overwrite_existing")}
-          </Checkbox>
-          <Checkbox
-            mr="auto"
-            checked={skipExisting()}
-            onChange={() => {
-              setSkipExisting(!skipExisting())
-            }}
-            disabled={busy() || overwrite() || merge()}
-          >
-            {t("home.conflict_policy.skip_existing")}
-          </Checkbox>
-          <Checkbox
-            mr="auto"
-            checked={merge()}
-            onChange={() => {
-              setMerge(!merge())
-            }}
-            disabled={busy() || overwrite() || skipExisting()}
-          >
-            {t("home.conflict_policy.merge")}
-          </Checkbox>
-        </VStack>
-      }
-      onSubmit={async (dst) => {
-        if (busy()) return
-        const src = pathname()
-        const names = selectedObjs().map((obj) => obj.name)
-        const ov = overwrite()
-        const skip = skipExisting()
-        const mg = merge()
-        setSubmitting(true)
-        try {
-          const resp = await ok(src, dst, names, ov, skip, mg, false)
-          let succeeded = false
-          handleRespWithNotifySuccess(resp, () => {
-            succeeded = true
-          })
-          if (succeeded) {
-            const taskIds =
-              resp.data?.tasks?.map((task) => task.id).filter(Boolean) ?? []
-            const batchIds = Array.from(
-              new Set(
-                resp.data?.tasks
-                  ?.map((task) => task.batch_id)
-                  .filter((id): id is string => Boolean(id)) ?? [],
-              ),
-            )
-            if (taskIds.length > 0) {
-              onClose()
-              bus.emit("track_tasks", { type: "copy", ids: taskIds, batchIds })
-            } else {
-              bus.emit("tool", "tasks_refresh")
-              await refresh(false, true)
-              onClose()
-            }
-          }
-        } finally {
-          setSubmitting(false)
-        }
-      }}
-    />
-  )
+type Transfer = {
+  operation: "copy" | "move"
+  src: string
+  names: string[]
+  dst: string
 }
 
-export const Move = () => {
+export const CopyMove = () => {
   const t = useT()
-  const { isOpen, onOpen, onClose } = createDisclosure()
-  const [loading, ok] = useFetch(fsMove)
-  const [submitting, setSubmitting] = createSignal(false)
-  const busy = () => loading() || submitting()
   const { pathname } = useRouter()
   const { refresh } = usePath()
-  const [overwrite, setOverwrite] = createSignal(false)
-  const [skipExisting, setSkipExisting] = createSignal(false)
-  const [followSeed, setFollowSeed] = createSignal(false)
-  const handler = (name: string) => {
-    if (name === "move") {
-      onOpen()
-      setOverwrite(false)
-      setSkipExisting(false)
-      setFollowSeed(false)
-    }
+  const [selection, setSelection] = createSignal<{
+    operation: Transfer["operation"]
+    src: string
+    items: { name: string; is_dir: boolean }[]
+  }>()
+  const [pending, setPending] = createSignal<
+    Transfer & ReturnType<typeof checkTransfer>
+  >()
+  const [busy, setBusy] = createSignal(false)
+  const handler = (operation: string) => {
+    if (operation !== "copy" && operation !== "move") return
+    if (busy() || selection()) return
+    const items = selectedObjs().map(({ name, is_dir }) => ({ name, is_dir }))
+    if (items.length) setSelection({ operation, src: pathname(), items })
   }
   bus.on("tool", handler)
-  onCleanup(() => {
-    bus.off("tool", handler)
-  })
+  onCleanup(() => bus.off("tool", handler))
+
+  function close() {
+    setPending(undefined)
+    setSelection(undefined)
+  }
+
+  async function submit(req: Transfer, policy?: Policy) {
+    const { src, dst, names, operation } = req
+    const overwrite = policy === "overwrite"
+    const skip = policy === "skip"
+    const resp =
+      operation === "copy"
+        ? await fsCopy(src, dst, names, overwrite, skip, policy === "merge")
+        : await fsMove(src, dst, names, overwrite, skip)
+    if (resp.code !== 200) {
+      setPending(undefined)
+      handleResp(resp)
+      return
+    }
+    close()
+    const tasks = resp.data?.tasks ?? []
+    const ids = tasks.map((task) => task.id).filter(Boolean)
+    if (ids.length) {
+      const batchIds = Array.from(
+        new Set(
+          tasks
+            .map((task) => task.batch_id)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      )
+      bus.emit("track_tasks", { type: operation, ids, batchIds })
+      notify.success(t("home.conflict_policy.queued"))
+    } else {
+      bus.emit("tool", "tasks_refresh")
+      await refresh(false, true)
+    }
+  }
+
+  async function run(action: () => Promise<void>) {
+    if (busy()) return
+    setBusy(true)
+    try {
+      await action()
+    } catch (error) {
+      notify.error(String(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function check(dst: string) {
+    const current = selection()
+    if (!current) return
+    const { operation, src, items } = current
+    if (
+      pathJoin(src, "") === pathJoin(dst, "") ||
+      items.some(
+        (item) =>
+          item.is_dir &&
+          pathJoin(dst, "").startsWith(pathJoin(src, item.name, "")),
+      )
+    ) {
+      notify.warning(t("home.conflict_policy.invalid_target"))
+      return
+    }
+    const resp = await fsList(dst, password(), 1, 0, true)
+    if (resp.code !== 200) {
+      handleResp(resp)
+      return
+    }
+    const result = checkTransfer(operation, items, resp.data.content ?? [])
+    const req = { operation, src, dst, names: items.map((item) => item.name) }
+    if (result.conflicts.length) {
+      setPending({ ...req, ...result })
+    } else {
+      await submit(req)
+    }
+  }
+
+  async function choose(policy: Policy) {
+    const req = pending()
+    if (!req || !req.policies.includes(policy)) return
+    if (policy === "skip" && req.conflicts.length === req.names.length) {
+      close()
+      notify.info(t("home.conflict_policy.skipped"))
+      return
+    }
+    await submit(req, policy)
+  }
+
   return (
-    <ModalFolderChoose
-      header={t("home.toolbar.choose_dst_folder")}
-      opened={isOpen()}
-      onClose={onClose}
-      loading={busy()}
-      headerSlot={(handler) => <CreateFolderButton handler={handler} />}
-      footerSlot={
-        <VStack w="$full" spacing="$2">
-          <Checkbox
-            mr="auto"
-            disabled={busy()}
-            checked={overwrite()}
-            onChange={() => {
-              const curOverwrite = !overwrite()
-              if (curOverwrite) {
-                setSkipExisting(false)
-              }
-              setOverwrite(curOverwrite)
-            }}
-          >
-            {t("home.conflict_policy.overwrite_existing")}
-          </Checkbox>
-          <Checkbox
-            mr="auto"
-            checked={skipExisting()}
-            onChange={() => {
-              setSkipExisting(!skipExisting())
-            }}
-            disabled={busy() || overwrite()}
-          >
-            {t("home.conflict_policy.skip_existing")}
-          </Checkbox>
-        </VStack>
-      }
-      onSubmit={async (dst) => {
-        if (busy()) return
-        const src = pathname()
-        const names = selectedObjs().map((obj) => obj.name)
-        const ov = overwrite()
-        const skip = skipExisting()
-        setSubmitting(true)
-        try {
-          const resp = await ok(src, dst, names, ov, skip, false)
-          let succeeded = false
-          handleRespWithNotifySuccess(resp, () => {
-            succeeded = true
-          })
-          if (succeeded) {
-            const taskIds =
-              resp.data?.tasks?.map((task) => task.id).filter(Boolean) ?? []
-            const batchIds = Array.from(
-              new Set(
-                resp.data?.tasks
-                  ?.map((task) => task.batch_id)
-                  .filter((id): id is string => Boolean(id)) ?? [],
-              ),
-            )
-            if (taskIds.length > 0) {
-              onClose()
-              bus.emit("track_tasks", { type: "move", ids: taskIds, batchIds })
-            } else {
-              bus.emit("tool", "tasks_refresh")
-              await refresh(false, true)
-              onClose()
-            }
-          }
-        } finally {
-          setSubmitting(false)
-        }
-      }}
-    />
-    // <CenterIcon tip="move" viewBox="0 0 1024 1024" fill="currentColor">
-    //   <path d="M840.704 256h-36.992c-82.624 0-82.496-128-140.864-128H311.232C245.44 128 192 181.44 192 247.296V384h64V247.296C256 216.832 280.832 192 311.232 192h339.456c3.968 6.144 9.024 15.36 12.672 22.208C684.8 253.76 720.704 320 803.712 320h36.992C869.12 320 896 351.104 896 384v392.768c0 30.4-24.832 55.232-55.296 55.232H311.232c-30.4 0-55.232-24.832-55.232-55.232V704h-64v72.768C192 842.624 245.44 896 311.232 896H840.64C906.56 896 960 842.624 960 776.768V384c0-65.856-53.44-128-119.296-128z"></path>
-    //   <path d="M497.344 693.824L630.4 563.968c0.128-0.128 0.192-0.32 0.32-0.512 2.816-2.816 5.184-9.536 6.784-13.248 1.344-3.456 1.856-0.64 2.112-4.096 0-0.768 0.384-1.408 0.384-2.112 0-0.512-0.256-0.896-0.256-1.344-0.192-3.84-0.896-5.76-2.24-9.344-1.344-3.264-3.52-6.016-5.76-8.64-0.512-0.64-0.768-1.536-1.344-2.112L497.344 389.632c-12.8-12.864-33.6-6.976-46.4 5.888-12.864 12.8-12.864 33.6 0 46.464l76.864 70.976-429.632 0.064c-18.752 0-33.984 12.8-33.92 30.912-0.064 18.112 15.168 29.696 33.984 29.696h429.632l-76.864 79.552c-12.864 12.864-12.864 33.6 0 46.528 6.4 6.4 14.72 3.776 23.168 3.776s16.832-3.328 23.168-9.664z"></path>
-    // </CenterIcon>
+    <>
+      <ModalFolderChoose
+        header={t("home.toolbar.choose_dst_folder")}
+        opened={!!selection() && !pending()}
+        onClose={close}
+        loading={busy()}
+        headerSlot={(handler) => <CreateFolderButton handler={handler} />}
+        onSubmit={(dst) => run(() => check(dst))}
+      />
+      <Modal
+        opened={!!pending()}
+        onClose={() => {
+          if (!busy()) close()
+        }}
+        closeOnOverlayClick={!busy()}
+        closeOnEsc={!busy()}
+        size="md"
+      >
+        <ModalOverlay />
+        <ModalContent>
+          <Show when={pending()}>
+            {(req) => (
+              <>
+                <ModalHeader>
+                  {t("home.upload.conflict_title", {
+                    count: req().conflicts.length,
+                  })}
+                </ModalHeader>
+                <ModalBody>
+                  <Text css={{ overflowWrap: "anywhere" }}>
+                    {t("home.conflict_policy.target", { path: req().dst })}
+                  </Text>
+                  <VStack
+                    alignItems="start"
+                    my="$3"
+                    maxH="20vh"
+                    overflowY="auto"
+                    css={{ overflowWrap: "anywhere" }}
+                  >
+                    <For each={req().conflicts.slice(0, 50)}>
+                      {(item) => (
+                        <Text>
+                          {item.name}
+                          {item.is_dir ? "/" : ""}
+                        </Text>
+                      )}
+                    </For>
+                    <Show when={req().conflicts.length > 50}>
+                      <Text>
+                        {t("home.upload.conflict_more", {
+                          count: req().conflicts.length - 50,
+                        })}
+                      </Text>
+                    </Show>
+                  </VStack>
+                  <Show when={req().incompatible}>
+                    <Text>{t("home.conflict_policy.incompatible")}</Text>
+                  </Show>
+                  <VStack mt="$3" spacing="$2">
+                    <For each={req().policies}>
+                      {(policy) => (
+                        <Button
+                          w="$full"
+                          disabled={busy()}
+                          colorScheme={
+                            policy === "overwrite" ? "danger" : "neutral"
+                          }
+                          onClick={() => run(() => choose(policy))}
+                        >
+                          {policy === "merge"
+                            ? t("home.conflict_policy.merge")
+                            : policy === "skip"
+                              ? t("home.conflict_policy.skip_items")
+                              : req().folders
+                                ? t("home.upload.conflict_folder_overwrite")
+                                : t("home.conflict_policy.overwrite_existing")}
+                        </Button>
+                      )}
+                    </For>
+                  </VStack>
+                </ModalBody>
+                <ModalFooter>
+                  <Button disabled={busy()} variant="ghost" onClick={close}>
+                    {t("global.cancel")}
+                  </Button>
+                </ModalFooter>
+              </>
+            )}
+          </Show>
+        </ModalContent>
+      </Modal>
+    </>
   )
 }
