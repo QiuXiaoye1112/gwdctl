@@ -536,9 +536,9 @@ def main():
         print("  2. 配置/更换谷歌云盘凭据")
         print("  3. 设置/修改登录密码")
         print("  4. 获取/管理 2FA 验证")
-        print("  5. 测试云盘连通性")
-        print("  6. 重启服务")
-        print("  7. 查看/重置 API 令牌 (Token)")
+        print("  5. 查看/重置 API 令牌")
+        print("  6. 测试云盘连通性")
+        print("  7. 重启服务")
         print("  0. 退出")
         print(f"{C_CYAN}----------------------------------------------------{C_RESET}")
         try:
@@ -556,11 +556,11 @@ def main():
         elif choice == "4":
             manage_2fa()
         elif choice == "5":
-            test_connection()
-        elif choice == "6":
-            restart_service()
-        elif choice == "7":
             manage_token()
+        elif choice == "6":
+            test_connection()
+        elif choice == "7":
+            restart_service()
         elif choice in ["0", "q", "exit"]:
             print("已退出。")
             break
