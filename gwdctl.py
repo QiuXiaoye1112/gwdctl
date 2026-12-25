@@ -9,12 +9,14 @@ import sys
 import json
 import time
 import hmac
+import uuid
 import base64
 import struct
 import random
 import string
 import shutil
 import hashlib
+import secrets
 import sqlite3
 import subprocess
 import urllib.request
@@ -272,6 +274,7 @@ def exchange_code_for_refresh_token(client_id, client_secret):
     print(f"{C_YELLOW}步骤 2：授权完成后，浏览器会跳转到 http://localhost/?code=... （页面显示无法访问是正常的）{C_RESET}")
     raw = input("请复制浏览器地址栏的【完整网址】或【code参数值】粘贴到这里: ").strip()
     if not raw:
+        print(f"{C_YELLOW}未输入授权码，已取消配置。{C_RESET}\n")
         return ""
 
     code = raw
@@ -332,7 +335,6 @@ def set_oauth_credentials():
 
     cur_cid = old_add.get("client_id", "")
     cur_sec = old_add.get("client_secret", "")
-    cur_rt = old_add.get("refresh_token", "")
     cur_root = old_add.get("root_folder_id", "root")
 
     print("提示：直接按回车可保留当前显示的默认值。\n")
@@ -345,24 +347,11 @@ def set_oauth_credentials():
         print(f"{C_RED}错误: Client ID 和 Client Secret 不能为空！{C_RESET}\n")
         return
 
-    print("\n请选择 Refresh Token 获取方式：")
-    print("  [1] 直接输入/保留已有的 Refresh Token (默认)")
-    print("  [2] 生成 Google 官方登录链接，在浏览器登录直接换取新 Refresh Token")
-    mode = input("请选择 [1/2，直接回车默认 1]: ").strip() or "1"
-
-    if mode == "2":
-        rt = exchange_code_for_refresh_token(cid, sec)
-        if not rt:
-            return
-    else:
-        rt_prompt = f" [{cur_rt[:10]}...]" if cur_rt else ""
-        rt = input(f"3. 刷新令牌 (Refresh Token){rt_prompt}: ").strip() or cur_rt
-
-    root_id = input(f"4. 根文件夹 ID (Root Folder ID) [{cur_root}]: ").strip() or cur_root
-
+    rt = exchange_code_for_refresh_token(cid, sec)
     if not rt:
-        print(f"{C_RED}错误: Refresh Token 不能为空！{C_RESET}\n")
         return
+
+    root_id = input(f"3. 根文件夹 ID (Root Folder ID) [{cur_root}]: ").strip() or cur_root
 
     addition_obj = {
         "root_folder_id": root_id,
@@ -405,15 +394,90 @@ def update_db_storage(addition_obj):
     print(f"{C_GREEN}✓ 数据库云盘配置更新完毕。{C_RESET}")
 
 
+def get_admin_token():
+    conn = get_db()
+    try:
+        c = conn.cursor()
+        c.execute("SELECT value FROM x_setting_items WHERE key = 'token' LIMIT 1")
+        row = c.fetchone()
+        return (row["value"] or "").strip() if row else ""
+    except sqlite3.Error:
+        return ""
+    finally:
+        conn.close()
+
+
+def show_token():
+    print(f"\n{C_BOLD}{C_BLUE}=== API 令牌 (Token) ==={C_RESET}")
+    token = get_admin_token()
+    if not token:
+        print(f"{C_RED}获取 API 令牌失败，请先启动服务。{C_RESET}\n")
+        return
+    print(f"当前令牌:      {C_GREEN}{token}{C_RESET}\n")
+
+
+def generate_admin_token():
+    alphabet = string.ascii_uppercase + string.ascii_lowercase + string.digits
+    suffix = "".join(secrets.choice(alphabet) for _ in range(64))
+    return f"gwd-{uuid.uuid4()}{suffix}"
+
+
+def reset_admin_token():
+    new_token = generate_admin_token()
+    conn = get_db()
+    try:
+        c = conn.cursor()
+        c.execute("UPDATE x_setting_items SET value = ? WHERE key = 'token'", (new_token,))
+        if c.rowcount == 0:
+            c.execute("""
+                INSERT INTO x_setting_items (key, value, help, type, options, "group", flag, "index")
+                VALUES ('token', ?, '', 'string', '', 0, 1, 0)
+            """, (new_token,))
+        conn.commit()
+        return new_token
+    except sqlite3.Error as e:
+        print(f"{C_RED}重置 API 令牌失败: {e}{C_RESET}\n")
+        return ""
+    finally:
+        conn.close()
+
+
+def manage_token():
+    while True:
+        token = get_admin_token()
+        print(f"\n{C_BOLD}{C_BLUE}=== API 令牌 (Token) 管理 ==={C_RESET}")
+        if token:
+            print(f"当前令牌:      {C_GREEN}{token}{C_RESET}")
+        else:
+            print(f"当前令牌:      {C_RED}未找到 (请先启动服务或重新生成){C_RESET}")
+        print(f"{C_CYAN}----------------------------------------------------{C_RESET}")
+        print("  1. 重新生成 API 令牌")
+        print("  0. 返回主菜单")
+        try:
+            sub = input("请选择操作 [0-1，直接回车默认 0]: ").strip() or "0"
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+
+        if sub == "1":
+            confirm = input(f"{C_YELLOW}重新生成后旧令牌和旧签名链接将立即失效，确认重置？[y/N]: {C_RESET}").strip().lower()
+            if confirm != "y":
+                print("已取消重置。")
+                continue
+            new_token = reset_admin_token()
+            if new_token:
+                print(f"\n{C_GREEN}✓ 已重新生成 API 令牌: {new_token}{C_RESET}")
+                restart_service()
+        elif sub == "0":
+            print()
+            break
+        else:
+            print("无效输入。")
+
+
 def test_connection():
     print(f"\n{C_YELLOW}正在测试 Google Drive 读取...{C_RESET}")
-    conn = get_db()
-    c = conn.cursor()
-    c.execute("SELECT value FROM x_setting_items WHERE key = 'token' LIMIT 1")
-    row = c.fetchone()
-    conn.close()
-
-    token = row["value"] if row else ""
+    token = get_admin_token()
     if not token:
         print(f"{C_RED}获取 Admin Token 失败，请先启动服务。{C_RESET}\n")
         return
@@ -460,6 +524,9 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] in ["uninstall", "remove"]:
         uninstall()
         return
+    if len(sys.argv) > 1 and sys.argv[1] == "token":
+        show_token()
+        return
 
     while True:
         print(f"{C_BOLD}{C_CYAN}===================================================={C_RESET}")
@@ -471,10 +538,11 @@ def main():
         print("  4. 获取/管理 2FA 验证")
         print("  5. 测试云盘连通性")
         print("  6. 重启服务")
+        print("  7. 查看/重置 API 令牌 (Token)")
         print("  0. 退出")
         print(f"{C_CYAN}----------------------------------------------------{C_RESET}")
         try:
-            choice = input("请输入选项编号 [0-6]: ").strip()
+            choice = input("请输入选项编号 [0-7]: ").strip()
         except (EOFError, KeyboardInterrupt):
             print("\n已退出。")
             break
@@ -491,6 +559,8 @@ def main():
             test_connection()
         elif choice == "6":
             restart_service()
+        elif choice == "7":
+            manage_token()
         elif choice in ["0", "q", "exit"]:
             print("已退出。")
             break
