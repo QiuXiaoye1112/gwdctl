@@ -385,6 +385,12 @@
   "get_current_user_failed": "Failed get current user: ",
   "Loading storage, please wait": "Loading storage, please wait",
   "conflict_policy": {
+    "queued": "Added to the task queue",
+    "invalid_target": "Choose a different destination outside the selected folders and their subfolders.",
+    "skipped": "All matching items were skipped",
+    "target": "Destination: {{path}}",
+    "incompatible": "Some names match different types or multiple items. Skip all conflicts or cancel this transfer.",
+    "skip_items": "Skip matching items",
     "cancel_if_exists": "Cancel if file exists",
     "overwrite_existing": "Overwrite existing files",
     "skip_existing": "Skip existing files",

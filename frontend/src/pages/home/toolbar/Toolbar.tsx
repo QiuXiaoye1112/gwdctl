@@ -1,7 +1,7 @@
 import { Portal } from "solid-js/web"
 import { Center } from "./Center"
 import { Right } from "./Right"
-import { Copy, Move } from "./CopyMove"
+import { CopyMove } from "./CopyMove"
 import { Delete } from "./Delete"
 import { Rename } from "./Rename"
 import { Mkdir } from "./Mkdir"
@@ -21,8 +21,7 @@ const Upload = lazy(() => import("../uploads/Upload"))
 export const Modal = () => {
   return (
     <>
-      <Copy />
-      <Move />
+      <CopyMove />
       <Rename />
       <Delete />
       <Mkdir />
