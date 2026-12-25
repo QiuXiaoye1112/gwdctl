@@ -1,5 +1,7 @@
 import {
   Button,
+  HStack,
+  ModalCloseButton,
   Modal,
   ModalBody,
   ModalContent,
@@ -12,7 +14,7 @@ import {
 import { createSignal, For, onCleanup, Show } from "solid-js"
 import { ModalFolderChoose, FolderTreeHandler } from "~/components"
 import { usePath, useRouter, useT } from "~/hooks"
-import { password, selectedObjs, userCan } from "~/store"
+import { getMainColor, password, selectedObjs, userCan } from "~/store"
 import {
   bus,
   fsCopy,
@@ -60,6 +62,7 @@ export const CopyMove = () => {
   const [pending, setPending] = createSignal<
     Transfer & ReturnType<typeof checkTransfer>
   >()
+  const [policy, setPolicy] = createSignal<Policy>("skip")
   const [busy, setBusy] = createSignal(false)
   const handler = (operation: string) => {
     if (operation !== "copy" && operation !== "move") return
@@ -142,6 +145,7 @@ export const CopyMove = () => {
     const result = checkTransfer(operation, items, resp.data.content ?? [])
     const req = { operation, src, dst, names: items.map((item) => item.name) }
     if (result.conflicts.length) {
+      setPolicy("skip")
       setPending({ ...req, ...result })
     } else {
       await submit(req)
@@ -176,74 +180,155 @@ export const CopyMove = () => {
         }}
         closeOnOverlayClick={!busy()}
         closeOnEsc={!busy()}
-        size="md"
+        centered
+        motionPreset="scale"
+        blockScrollOnMount={false}
+        size={{ "@initial": "xs", "@md": "md" }}
       >
         <ModalOverlay />
-        <ModalContent>
+        <ModalContent
+          css={{ maxHeight: "90dvh", width: "calc(100vw - 24px)", my: "5dvh" }}
+        >
+          <ModalCloseButton disabled={busy()} />
           <Show when={pending()}>
             {(req) => (
               <>
-                <ModalHeader>
+                <ModalHeader pr="$12">
                   {t("home.upload.conflict_title", {
                     count: req().conflicts.length,
                   })}
                 </ModalHeader>
-                <ModalBody>
-                  <Text css={{ overflowWrap: "anywhere" }}>
-                    {t("home.conflict_policy.target", { path: req().dst })}
-                  </Text>
-                  <VStack
-                    alignItems="start"
-                    my="$3"
-                    maxH="20vh"
-                    overflowY="auto"
-                    css={{ overflowWrap: "anywhere" }}
-                  >
-                    <For each={req().conflicts.slice(0, 50)}>
-                      {(item) => (
-                        <Text>
-                          {item.name}
-                          {item.is_dir ? "/" : ""}
+                <ModalBody css={{ overflowY: "auto", minHeight: 0 }}>
+                  <VStack w="$full" alignItems="stretch" spacing="$3">
+                    <Text
+                      fontSize="$sm"
+                      color="$neutral11"
+                      css={{ overflowWrap: "anywhere" }}
+                    >
+                      {t("home.conflict_policy.target", { path: req().dst })}
+                    </Text>
+                    <VStack
+                      w="$full"
+                      alignItems="start"
+                      spacing="$1"
+                      p="$2_5"
+                      rounded="$md"
+                      border="1px solid $neutral6"
+                      bg="$neutral2"
+                      css={{
+                        maxHeight: "min(180px, 20dvh)",
+                        overflowY: "auto",
+                        overflowWrap: "anywhere",
+                      }}
+                    >
+                      <For each={req().conflicts.slice(0, 50)}>
+                        {(item) => (
+                          <Text fontSize="$xs" color="$neutral12">
+                            {item.name}
+                            {item.is_dir ? "/" : ""}
+                          </Text>
+                        )}
+                      </For>
+                      <Show when={req().conflicts.length > 50}>
+                        <Text fontSize="$xs" color="$neutral10">
+                          {t("home.upload.conflict_more", {
+                            count: req().conflicts.length - 50,
+                          })}
                         </Text>
-                      )}
-                    </For>
-                    <Show when={req().conflicts.length > 50}>
-                      <Text>
-                        {t("home.upload.conflict_more", {
-                          count: req().conflicts.length - 50,
-                        })}
+                      </Show>
+                    </VStack>
+                    <Show when={req().incompatible}>
+                      <Text fontSize="$sm" color="$neutral11">
+                        {t("home.conflict_policy.incompatible")}
                       </Text>
                     </Show>
-                  </VStack>
-                  <Show when={req().incompatible}>
-                    <Text>{t("home.conflict_policy.incompatible")}</Text>
-                  </Show>
-                  <VStack mt="$3" spacing="$2">
-                    <For each={req().policies}>
-                      {(policy) => (
-                        <Button
-                          w="$full"
-                          disabled={busy()}
-                          colorScheme={
-                            policy === "overwrite" ? "danger" : "neutral"
-                          }
-                          onClick={() => run(() => choose(policy))}
-                        >
-                          {policy === "merge"
-                            ? t("home.conflict_policy.merge")
-                            : policy === "skip"
-                              ? t("home.conflict_policy.skip_items")
-                              : req().folders
-                                ? t("home.upload.conflict_folder_overwrite")
-                                : t("home.conflict_policy.overwrite_existing")}
-                        </Button>
-                      )}
-                    </For>
+                    <VStack
+                      w="$full"
+                      spacing="$2"
+                      role="radiogroup"
+                      aria-label={t("home.conflict_policy.action")}
+                    >
+                      <For each={req().policies}>
+                        {(option) => {
+                          const selected = () => policy() === option
+                          const label = () =>
+                            option === "merge"
+                              ? t("home.conflict_policy.merge")
+                              : option === "skip"
+                                ? t("home.conflict_policy.skip_items")
+                                : req().folders
+                                  ? t("home.upload.conflict_folder_overwrite")
+                                  : t("home.conflict_policy.overwrite_existing")
+                          return (
+                            <HStack
+                              as="label"
+                              w="$full"
+                              p="$3"
+                              rounded="$md"
+                              spacing="$3"
+                              alignItems="start"
+                              cursor={busy() ? "default" : "pointer"}
+                              border={
+                                selected()
+                                  ? `1px solid ${getMainColor()}`
+                                  : "1px solid $neutral6"
+                              }
+                              bg={selected() ? "$info2" : "transparent"}
+                            >
+                              <input
+                                type="radio"
+                                name="transfer-policy"
+                                value={option}
+                                style={{
+                                  "accent-color": getMainColor(),
+                                  width: "16px",
+                                  height: "16px",
+                                  margin: "3px 0 0",
+                                  "flex-shrink": 0,
+                                  cursor: "inherit",
+                                }}
+                                checked={selected()}
+                                disabled={busy()}
+                                onChange={() => setPolicy(option)}
+                              />
+                              <VStack alignItems="start" spacing="$0_5">
+                                <Text fontSize="$sm" fontWeight="$medium">
+                                  {label()}
+                                </Text>
+                                <Text fontSize="$xs" color="$neutral11">
+                                  {t(
+                                    "home.conflict_policy." + option + "_desc",
+                                  )}
+                                </Text>
+                              </VStack>
+                            </HStack>
+                          )
+                        }}
+                      </For>
+                    </VStack>
                   </VStack>
                 </ModalBody>
-                <ModalFooter>
-                  <Button disabled={busy()} variant="ghost" onClick={close}>
+                <ModalFooter display="flex" gap="$2">
+                  <Button
+                    disabled={busy()}
+                    colorScheme="neutral"
+                    onClick={close}
+                  >
                     {t("global.cancel")}
+                  </Button>
+                  <Button
+                    loading={busy()}
+                    colorScheme={policy() === "overwrite" ? "danger" : "accent"}
+                    onClick={() => run(() => choose(policy()))}
+                  >
+                    {policy() === "overwrite"
+                      ? t("home.conflict_policy.confirm_overwrite")
+                      : policy() === "skip" &&
+                          req().conflicts.length === req().names.length
+                        ? t("home.conflict_policy.confirm_skip")
+                        : req().operation === "move"
+                          ? t("home.conflict_policy.confirm_move")
+                          : t("home.conflict_policy.confirm_copy")}
                   </Button>
                 </ModalFooter>
               </>
