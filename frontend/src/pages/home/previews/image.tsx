@@ -33,7 +33,7 @@ import {
 } from "solid-js"
 import {
   BoxWithFullScreen,
-  Error,
+  Error as PreviewError,
   FullLoading,
   ImageWithError,
 } from "~/components"
@@ -135,7 +135,7 @@ const HeifView = (props: {
         <FullLoading />
       </Show>
       <Show when={error()}>
-        <Error msg={t("home.preview.failed_load_img")} />
+        <PreviewError msg={t("home.preview.failed_load_img")} />
       </Show>
     </>
   )
@@ -496,7 +496,7 @@ const Preview = (props: PreviewProps) => {
                   src={objStore.raw_url}
                   fallback={<FullLoading />}
                   fallbackErr={
-                    <Error msg={t("home.preview.failed_load_img")} />
+                    <PreviewError msg={t("home.preview.failed_load_img")} />
                   }
                   onLoad={onImgLoad}
                   {...(fitMode() === "contain"

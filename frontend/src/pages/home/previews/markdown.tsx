@@ -26,4 +26,6 @@ const MdPreview = (props: { outline?: boolean }) => {
 
 export const MdOutlinePreview = () => <MdPreview outline />
 
-export default MdPreview
+export default function MarkdownPreview() {
+  return <MdPreview />
+}
