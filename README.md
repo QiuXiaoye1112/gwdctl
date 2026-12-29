@@ -1,6 +1,6 @@
 # gwdctl
 
-> **系统要求**：Linux x86_64 (amd64) 架构。
+> **系统要求**：Linux x86_64 (amd64) 或 aarch64 (arm64) 架构。
 
 ## 一键安装
 
@@ -48,3 +48,7 @@ location / {
 ```bash
 gwdctl uninstall
 ```
+
+## 开源协议
+
+本仓库整体基于 [AGPL-3.0](LICENSE) 协议开源（衍生自 OpenList 的 [`backend/LICENSE`](backend/LICENSE)）；[`frontend/`](frontend/) 目录保留其上游 [MIT](frontend/LICENSE) 协议。
