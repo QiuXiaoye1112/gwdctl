@@ -4,3 +4,6 @@ frontend/dist/
 backend/bin/
 backend/public/dist/
 output/
+/dist/
+/gwd-linux-*
+/SHA256SUMS
