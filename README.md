@@ -5,7 +5,7 @@
 ## 一键安装
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/QiuXiaoye1112/gwdctl/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/nulleaf/gwdctl/main/install.sh | sudo bash
 ```
 
 ## 终端管理

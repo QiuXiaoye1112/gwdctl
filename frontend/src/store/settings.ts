@@ -11,7 +11,7 @@ export const setSettings = (items: Record<string, string>) => {
   setBackendKind(settings["backend"])
   const version = settings["version"] || "Unknown"
   console.log(
-    `%c Cloud Drive %c ${version} %c https://github.com/QiuXiaoye1112/gwdctl`,
+    `%c Cloud Drive %c ${version} %c https://github.com/nulleaf/gwdctl`,
     "color: #fff; background: #5f5f5f",
     "color: #fff; background: #70c6be",
     "",

@@ -15,7 +15,7 @@ var RootCmd = &cobra.Command{
 	Short: "A file list program that supports multiple storage.",
 	Long: `A file list program that supports multiple storage,
 Cloud Drive file management.
-Project information: https://github.com/QiuXiaoye1112/gwdctl`,
+Project information: https://github.com/nulleaf/gwdctl`,
 }
 
 func Execute() {

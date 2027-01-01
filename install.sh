@@ -5,7 +5,7 @@ readonly INSTALL_DIR="/opt/gwd"
 readonly BIN_PATH="${INSTALL_DIR}/gwd"
 readonly CTL_PATH="${INSTALL_DIR}/gwdctl.py"
 readonly SERVICE_FILE="/etc/systemd/system/gwd.service"
-readonly REPO="QiuXiaoye1112/gwdctl"
+readonly REPO="nulleaf/gwdctl"
 
 tmp_dir=""
 
